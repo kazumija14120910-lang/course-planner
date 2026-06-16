@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>モデルコースプランナー</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f5f4f0;--surface:#fff;--border:#e0ddd5;--border-h:#c5c2b8;
+  --text:#1a1918;--text-s:#6a6860;--text-h:#aaa89f;
+  --accent:#2563eb;--accent-l:#eff4ff;
+  --r-sm:6px;--r-md:10px;--r-pill:100px;
+  --shadow:0 1px 4px rgba(0,0,0,.08);
+}
+body{font-family:-apple-system,'Hiragino Sans','Yu Gothic UI',sans-serif;background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap}
+header h1{font-size:14px;font-weight:700}
+.header-btns{margin-left:auto;display:flex;gap:6px;align-items:center}
+.pin-mode-btn{display:flex;align-items:center;gap:6px;padding:5px 12px;border:1px solid var(--border);border-radius:var(--r-pill);font-size:12px;cursor:pointer;background:var(--bg);color:var(--text-s);font-family:inherit;transition:all .15s;white-space:nowrap}
+.pin-mode-btn.active{background:#fef9c3;border-color:#ca8a04;color:#854d0e;font-weight:600}
+.pin-mode-btn .dot{width:8px;height:8px;border-radius:50%;background:var(--text-h);flex-shrink:0;transition:background .15s}
+.pin-mode-btn.active .dot{background:#ca8a04}
+.share-btn{display:flex;align-items:center;gap:5px;padding:5px 12px;border:1px solid var(--accent);border-radius:var(--r-pill);font-size:12px;cursor:pointer;background:var(--accent);color:#fff;font-family:inherit;white-space:nowrap;transition:background .15s}
+.share-btn:hover{background:#1d4fd8}
+
+.tabs{display:flex;gap:4px;padding:8px 14px 0;background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0}
+.tab-btn{padding:6px 14px;font-size:12px;font-family:inherit;border:1px solid var(--border);border-bottom:none;border-radius:var(--r-sm) var(--r-sm) 0 0;background:var(--bg);color:var(--text-s);cursor:pointer;position:relative;bottom:-1px;transition:all .1s}
+.tab-btn.active{background:var(--surface);border-bottom-color:var(--surface);font-weight:600}
+.tc{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:middle}
+
+.layout{display:grid;grid-template-columns:300px 1fr;flex:1;min-height:0}
+.sidebar{background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.sec{padding:10px 12px}
+.sec+.sec{border-top:1px solid var(--border)}
+.lbl{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--text-h);margin-bottom:7px}
+
+.course-scroll{flex:1;overflow-y:auto;padding:8px 12px}
+.empty-hint{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:80px;border:1.5px dashed var(--border);border-radius:var(--r-md);color:var(--text-h);font-size:11px;pointer-events:none;text-align:center;line-height:1.5}
+.dz{width:100%;height:5px;border-radius:4px;transition:height .1s,background .1s}
+.dz.active{height:28px;background:var(--accent-l);border:1.5px dashed var(--accent);border-radius:var(--r-sm)}
+.ccard{display:flex;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:6px 8px;cursor:grab;user-select:none;transition:box-shadow .1s,border-color .1s}
+.ccard:hover{border-color:var(--border-h);box-shadow:var(--shadow)}
+.ccard.dragging{opacity:.3;cursor:grabbing}
+.snum{width:20px;height:20px;border-radius:50%;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.cname{flex:1;font-size:12px;font-weight:500}
+.cdel{width:18px;height:18px;border-radius:50%;border:none;background:none;color:var(--text-h);cursor:pointer;font-size:15px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.cdel:hover{color:#dc2626;background:#fef2f2}
+.conn{width:2px;height:7px;margin-left:16px}
+
+.palette-scroll{overflow-y:auto;max-height:180px;padding:8px 12px;border-top:1px solid var(--border)}
+.palette-wrap{display:flex;flex-wrap:wrap;gap:5px}
+.ptag{display:flex;align-items:center;gap:5px;padding:4px 10px;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-pill);font-size:11px;cursor:grab;user-select:none;transition:border-color .1s,box-shadow .1s}
+.ptag:hover{border-color:var(--border-h);box-shadow:var(--shadow)}
+.ptag.dragging{opacity:.3}
+
+#map{width:100%;height:100%}
+.map-pin-mode{cursor:crosshair!important}
+.leaflet-popup-content{font-family:-apple-system,'Hiragino Sans',sans-serif;font-size:13px;line-height:1.6}
+
+/* 共通ダイアログ */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:9998;display:none}
+.dialog{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.18);padding:20px 22px;z-index:9999;min-width:300px;display:none}
+.dialog h3{font-size:14px;font-weight:600;margin-bottom:4px}
+.dialog .sub{font-size:11px;color:var(--text-h);margin-bottom:12px}
+.dialog input[type=text]{width:100%;height:34px;padding:0 10px;font-size:13px;border:1px solid var(--border);border-radius:var(--r-sm);outline:none;font-family:inherit;margin-bottom:12px}
+.dialog input[type=text]:focus{border-color:var(--accent)}
+.dialog .actions{display:flex;gap:6px;justify-content:flex-end}
+.dialog .actions button{height:30px;padding:0 14px;font-size:12px;border-radius:var(--r-sm);cursor:pointer;font-family:inherit;border:1px solid var(--border)}
+.btn-ok{background:var(--accent);color:#fff;border-color:var(--accent)!important}
+.btn-ok:hover{background:#1d4fd8}
+.btn-cancel{background:var(--bg)}
+.btn-cancel:hover{background:#ebe9e3}
+
+/* 共有ダイアログ */
+.share-url-wrap{display:flex;gap:6px;margin-bottom:8px}
+.share-url-wrap input{flex:1;height:34px;padding:0 10px;font-size:11px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg);color:var(--text-s);outline:none;font-family:monospace}
+.share-url-wrap button{height:34px;padding:0 12px;font-size:12px;border:none;border-radius:var(--r-sm);background:var(--accent);color:#fff;cursor:pointer;white-space:nowrap;font-family:inherit}
+.share-url-wrap button:hover{background:#1d4fd8}
+.copied-msg{font-size:11px;color:#16a34a;min-height:16px}
+.share-note{font-size:11px;color:var(--text-h);margin-top:8px;line-height:1.6}
+
+/* 閲覧モードバナー */
+.view-banner{background:#fef9c3;border-bottom:1px solid #ca8a04;padding:8px 16px;font-size:12px;color:#854d0e;display:none;flex-shrink:0;align-items:center;gap:8px}
+</style>
+</head>
+<body>
+
+<div class="view-banner" id="view-banner">
+  👁 閲覧モード — このページは共有リンクから開かれています
+</div>
+
+<header>
+  <h1>📍 モデルコースプランナー</h1>
+  <div class="header-btns">
+    <button class="pin-mode-btn" id="pin-btn">
+      <span class="dot"></span>地図クリックでスポット追加
+    </button>
+    <button class="share-btn" id="share-btn">🔗 共有リンクを生成</button>
+  </div>
+</header>
+
+<div class="tabs" id="tabs">
+  <button class="tab-btn active" data-c="0"><span class="tc" style="background:#2563eb"></span>コース A</button>
+  <button class="tab-btn" data-c="1"><span class="tc" style="background:#16a34a"></span>コース B</button>
+  <button class="tab-btn" data-c="2"><span class="tc" style="background:#dc2626"></span>コース C</button>
+</div>
+
+<div class="layout">
+  <div class="sidebar">
+    <div class="sec" style="padding-bottom:4px">
+      <div class="lbl" id="course-lbl">コース A の順番</div>
+    </div>
+    <div class="course-scroll" id="course-area"></div>
+    <div class="palette-scroll">
+      <div class="lbl">スポット一覧（ドラッグでコースに追加）</div>
+      <div class="palette-wrap" id="palette"></div>
+    </div>
+  </div>
+  <div id="map"></div>
+</div>
+
+<!-- ピン追加ダイアログ -->
+<div class="overlay" id="overlay"></div>
+<div class="dialog" id="pin-dialog">
+  <h3>📍 新しいスポットを追加</h3>
+  <div class="sub" id="pin-coords"></div>
+  <input type="text" id="spot-name" placeholder="スポット名を入力..."/>
+  <div class="actions">
+    <button class="btn-cancel" id="pin-cancel">キャンセル</button>
+    <button class="btn-ok" id="pin-ok">追加する</button>
+  </div>
+</div>
+
+<!-- 共有ダイアログ -->
+<div class="dialog" id="share-dialog">
+  <h3>🔗 共有リンク</h3>
+  <div class="sub">このURLを送ると、相手が同じ地図・コースを閲覧できます</div>
+  <div class="share-url-wrap">
+    <input type="text" id="share-url" readonly/>
+    <button id="copy-btn">コピー</button>
+  </div>
+  <div class="copied-msg" id="copied-msg"></div>
+  <div class="share-note">※ 閲覧専用です。相手が編集してもこちらには反映されません。</div>
+  <div class="actions" style="margin-top:14px">
+    <button class="btn-cancel" id="share-close">閉じる</button>
+  </div>
+</div>
+
+<script>
+// ── State ─────────────────────────────────────────────────────
+let spots   = [];
+let courses = [[],[],[]];
+let palette = [];
+let activeC = 0;
+let pinMode = false;
+let pending = null;
+let dragInfo= null;
+let dropTarget=null;
+let viewMode = false; // 常にfalse（編集可能）
+
+const COLORS = ["#2563eb","#16a34a","#dc2626"];
+const CNAMES = ["コース A","コース B","コース C"];
+
+// ── URLからデータ復元 ─────────────────────────────────────────
+function loadFromURL(){
+  try {
+    const params = new URLSearchParams(location.search);
+    const d = params.get('d');
+    if(!d) return false;
+    const parsed = JSON.parse(decodeURIComponent(atob(d)));
+    spots   = parsed.spots   || [];
+    courses = parsed.courses || [[],[],[]];
+    palette = parsed.palette || [];
+    return true;
+  } catch(e){ return false; }
+}
+
+// ── URLにデータ埋め込んで共有URL生成 ─────────────────────────
+function buildShareURL(){
+  const data = {spots, courses, palette};
+  const encoded = btoa(encodeURIComponent(JSON.stringify(data)));
+  return location.href.split('?')[0] + '?d=' + encoded;
+}
+
+// ── Map ──────────────────────────────────────────────────────
+const map = L.map('map').setView([43.8, 144.4], 8);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:18
+}).addTo(map);
+
+const allMarkers = [{},{},{}];
+
+function makeIcon(num, color){
+  return L.divIcon({
+    className:'',
+    html:`<div style="width:28px;height:28px;background:${color};border-radius:50% 50% 50% 0;transform:rotate(-45deg);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;"><span style="transform:rotate(45deg);color:#fff;font-size:10px;font-weight:700;">${num}</span></div>`,
+    iconSize:[28,28],iconAnchor:[14,28],popupAnchor:[0,-30]
+  });
+}
+
+function getSpot(name){ return spots.find(s=>s.name===name); }
+
+function updateMap(){
+  for(let ci=0;ci<3;ci++){
+    const color=COLORS[ci], list=courses[ci];
+    Object.keys(allMarkers[ci]).forEach(name=>{
+      if(!list.includes(name)){ map.removeLayer(allMarkers[ci][name]); delete allMarkers[ci][name]; }
+    });
+    list.forEach((name,i)=>{
+      const sp=getSpot(name); if(!sp) return;
+      const icon  = makeIcon(i+1,color);
+      const popup = `<b>${CNAMES[ci]}: ${i+1}. ${name}</b>`;
+      if(allMarkers[ci][name]){
+        allMarkers[ci][name].setIcon(icon);
+        allMarkers[ci][name].setPopupContent(popup);
+      } else {
+        const m=L.marker([sp.lat,sp.lng],{icon}).addTo(map);
+        m.bindPopup(popup);
+        allMarkers[ci][name]=m;
+      }
+    });
+  }
+  const pos=courses[activeC].map(n=>getSpot(n)).filter(Boolean).map(s=>[s.lat,s.lng]);
+  if(pos.length>=2) map.fitBounds(L.latLngBounds(pos),{padding:[50,50]});
+  else if(pos.length===1) map.setView(pos[0],13);
+}
+
+// ── Pin mode ─────────────────────────────────────────────────
+const pinBtn = document.getElementById('pin-btn');
+const mapDiv = document.getElementById('map');
+
+pinBtn.addEventListener('click',()=>{
+  if(viewMode) return;
+  pinMode=!pinMode;
+  pinBtn.classList.toggle('active',pinMode);
+  mapDiv.classList.toggle('map-pin-mode',pinMode);
+});
+
+map.on('click',e=>{
+  if(!pinMode||viewMode) return;
+  pending={lat:e.latlng.lat,lng:e.latlng.lng};
+  document.getElementById('pin-coords').textContent=
+    `緯度 ${e.latlng.lat.toFixed(5)}  経度 ${e.latlng.lng.toFixed(5)}`;
+  document.getElementById('spot-name').value='';
+  openDialog('pin-dialog');
+  setTimeout(()=>document.getElementById('spot-name').focus(),50);
+});
+
+// ── Pin dialog ────────────────────────────────────────────────
+function openDialog(id){
+  document.getElementById(id).style.display='block';
+  document.getElementById('overlay').style.display='block';
+}
+function closeDialog(id){
+  document.getElementById(id).style.display='none';
+  document.getElementById('overlay').style.display='none';
+  pending=null;
+}
+
+document.getElementById('overlay').addEventListener('click',()=>{
+  ['pin-dialog','share-dialog'].forEach(id=>{
+    if(document.getElementById(id).style.display==='block') closeDialog(id);
+  });
+});
+document.getElementById('pin-cancel').addEventListener('click',()=>closeDialog('pin-dialog'));
+document.getElementById('pin-ok').addEventListener('click',confirmPin);
+document.getElementById('spot-name').addEventListener('keydown',e=>{ if(e.key==='Enter') confirmPin(); });
+
+function confirmPin(){
+  const name=document.getElementById('spot-name').value.trim();
+  if(!name||!pending) return;
+  if(spots.find(s=>s.name===name)){ alert(`「${name}」は既に登録されています`); return; }
+  spots.push({name,lat:pending.lat,lng:pending.lng});
+  palette.push(name);
+  closeDialog('pin-dialog');
+  renderAll();
+}
+
+// ── Share dialog ──────────────────────────────────────────────
+document.getElementById('share-btn').addEventListener('click',()=>{
+  const url=buildShareURL();
+  document.getElementById('share-url').value=url;
+  document.getElementById('copied-msg').textContent='';
+  openDialog('share-dialog');
+});
+document.getElementById('share-close').addEventListener('click',()=>closeDialog('share-dialog'));
+document.getElementById('copy-btn').addEventListener('click',()=>{
+  const input=document.getElementById('share-url');
+  input.select();
+  navigator.clipboard.writeText(input.value).then(()=>{
+    document.getElementById('copied-msg').textContent='✓ コピーしました！';
+    setTimeout(()=>{ document.getElementById('copied-msg').textContent=''; },3000);
+  }).catch(()=>{
+    document.execCommand('copy');
+    document.getElementById('copied-msg').textContent='✓ コピーしました！';
+  });
+});
+
+// ── Render ───────────────────────────────────────────────────
+function renderAll(){ renderCourse(); renderPalette(); updateMap(); }
+
+function renderCourse(){
+  const area  =document.getElementById('course-area');
+  const lbl   =document.getElementById('course-lbl');
+  const course=courses[activeC];
+  const color =COLORS[activeC];
+  lbl.textContent=CNAMES[activeC]+' の順番';
+  area.innerHTML='';
+
+  if(!course.length){
+    area.innerHTML=viewMode
+      ?'<div class="empty-hint">このコースにはスポットがありません</div>'
+      :'<div class="empty-hint">地図でスポットを追加して<br>ここにドラッグしてください</div>';
+    return;
+  }
+
+  for(let i=0;i<=course.length;i++){
+    const dz=document.createElement('div');
+    dz.className='dz'; dz.dataset.idx=i;
+    if(!viewMode){
+      dz.addEventListener('dragover',onDZOver);
+      dz.addEventListener('dragleave',onDZLeave);
+      dz.addEventListener('drop',onDZDrop);
+    }
+    area.appendChild(dz);
+    if(i<course.length){
+      const wrap=document.createElement('div');
+      const card=document.createElement('div');
+      card.className='ccard';
+      if(!viewMode) card.draggable=true;
+      const num=document.createElement('div'); num.className='snum'; num.style.background=color; num.textContent=i+1;
+      const nm=document.createElement('div'); nm.className='cname'; nm.textContent=course[i];
+      card.appendChild(num); card.appendChild(nm);
+      if(!viewMode){
+        const dl=document.createElement('button'); dl.className='cdel'; dl.innerHTML='×';
+        const ci=i;
+        dl.addEventListener('click',()=>{ palette.push(courses[activeC][ci]); courses[activeC].splice(ci,1); renderAll(); });
+        card.appendChild(dl);
+        card.addEventListener('dragstart',()=>{ dragInfo={name:course[ci],from:'course',idx:ci}; setTimeout(()=>card.classList.add('dragging'),0); });
+        card.addEventListener('dragend',()=>{ card.classList.remove('dragging'); clearDZs(); });
+      }
+      wrap.appendChild(card);
+      if(i<course.length-1){ const ln=document.createElement('div'); ln.className='conn'; ln.style.background=color+'55'; wrap.appendChild(ln); }
+      area.appendChild(wrap);
+    }
+  }
+}
+
+function renderPalette(){
+  const pal=document.getElementById('palette');
+  pal.innerHTML='';
+  if(viewMode){ pal.innerHTML='<span style="font-size:11px;color:var(--text-h)">閲覧モードのため編集できません</span>'; return; }
+  if(!palette.length){ pal.innerHTML='<span style="font-size:11px;color:var(--text-h)">地図でスポットを追加してください</span>'; return; }
+  palette.forEach((name,i)=>{
+    const tag=document.createElement('div'); tag.className='ptag'; tag.draggable=true;
+    const dot=document.createElement('span');
+    dot.style.cssText=`width:6px;height:6px;border-radius:50%;background:${COLORS[activeC]};flex-shrink:0`;
+    tag.appendChild(dot);
+    tag.appendChild(document.createTextNode(name));
+    tag.addEventListener('dragstart',()=>{ dragInfo={name,from:'palette',idx:i}; setTimeout(()=>tag.classList.add('dragging'),0); });
+    tag.addEventListener('dragend',()=>{ tag.classList.remove('dragging'); clearDZs(); });
+    pal.appendChild(tag);
+  });
+}
+
+// ── DnD ──────────────────────────────────────────────────────
+function onDZOver(e){ e.preventDefault(); clearDZs(); e.currentTarget.classList.add('active'); dropTarget=parseInt(e.currentTarget.dataset.idx); }
+function onDZLeave(e){ e.currentTarget.classList.remove('active'); }
+function onDZDrop(e){ e.preventDefault(); e.currentTarget.classList.remove('active'); handleDrop(parseInt(e.currentTarget.dataset.idx)); }
+function clearDZs(){ document.querySelectorAll('.dz.active').forEach(el=>el.classList.remove('active')); }
+
+function handleDrop(ti){
+  if(!dragInfo) return;
+  const {name,from,idx}=dragInfo;
+  const course=courses[activeC];
+  if(from==='palette'){palette.splice(idx,1);course.splice(ti,0,name);}
+  else{course.splice(idx,1);const adj=idx<ti?ti-1:ti;course.splice(adj,0,name);}
+  dragInfo=null;dropTarget=null;renderAll();
+}
+document.getElementById('course-area').addEventListener('dragover',e=>e.preventDefault());
+document.getElementById('course-area').addEventListener('drop',e=>{
+  e.preventDefault();
+  if(!dragInfo||dropTarget!==null) return;
+  const {name,from,idx}=dragInfo;
+  if(from==='palette'){palette.splice(idx,1);courses[activeC].push(name);}
+  else{courses[activeC].splice(idx,1);courses[activeC].push(name);}
+  dragInfo=null;renderAll();
+});
+
+// ── Tabs ─────────────────────────────────────────────────────
+document.getElementById('tabs').addEventListener('click',e=>{
+  const btn=e.target.closest('.tab-btn'); if(!btn) return;
+  activeC=parseInt(btn.dataset.c);
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active',b===btn));
+  renderAll();
+});
+
+// ── Init ─────────────────────────────────────────────────────
+loadFromURL();
+renderAll();
+</script>
+</body>
+</html>
